@@ -22,6 +22,11 @@ class MyPlugin(Star):
         self.birth_task = None
         self.today_alerted = None
 
+        # B站直播间弹幕配置
+        self.bili_room_id = int(os.getenv("BILI_ROOM_ID", "1920458224"))
+        self.bili_csrf_token = os.getenv("BILI_CSRF_TOKEN", "eb3cce7e755c03f25344cde11afecc89") # bili_jct 
+        self.bili_cookie = os.getenv("BILI_COOKIE", "SESSDATA=217cf3cf%2C1810822904%2Cf3708%2Ab1CjCzBW9wGbwNZmuAc2Gynz25UJz8gf3kDHviE9BOAa0kxHgj8MDd_nPb7R1NjI1JgBoSVk91ZGNwQy14LXV2Q2pEc3FyQUZRY0RlcXlKQXBGbkdEZnA2dDZ0bE9QaXhyWWNlUzc1YlFrN19BeFhBUF8takh4SnZsem5sTFF3MUFsakZTaWVvX2l3IIEC; bili_jct=eb3cce7e755c03f25344cde11afecc89; buvid3=CC930CD0-A2F9-97B6-46DD-597DD967719236679infoc; b_nut=1795270736")
+
     def count_rune(self, s: str) -> int:
         """等价Go utf8.RuneCountInString，统计Unicode字符数"""
         return len(list(s))
@@ -167,6 +172,41 @@ class MyPlugin(Star):
                 logger.error(f"【生日循环】生日定时循环异常，10秒后重试: {e}")
                 await asyncio.sleep(10)
 
+    async def send_bili_danmaku(self, room_id: int, msg: str, csrf_token: str, cookie_str: str) -> dict:
+        """向B站直播间发送弹幕，返回接口响应 JSON"""
+        import random  # 可移到顶部
+        rnd = random.randint(1, 2**63 - 1)
+        form_data = {
+            "roomid": str(room_id),
+            "msg": msg,
+            "csrf": csrf_token,
+            "csrf_token": csrf_token,
+            "rnd": str(rnd),
+            "mode": "1",
+            "fontsize": "25",
+            "color": "16777215",
+        }
+        headers = {
+            "Cookie": cookie_str,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Origin": "https://live.bilibili.com",
+            "Referer": f"https://live.bilibili.com/{room_id}",
+        }
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                "https://api.live.bilibili.com/msg/send",
+                data=form_data,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                text = await resp.text()
+                logger.info(f"B站弹幕接口返回：{text}")
+                try:
+                    return json.loads(text)
+                except json.JSONDecodeError:
+                    return {"code": -1, "message": text}
+
     @filter.command("你好")
     async def helloworld(self, event: AstrMessageEvent):
         user_name = event.get_sender_name()
@@ -177,7 +217,7 @@ class MyPlugin(Star):
     @filter.command("留言")
     async def send(self, event: AstrMessageEvent):
         raw_msg = event.message_str.strip()
-        msg = raw_msg.replace("留言","").strip()
+        msg = raw_msg.replace("留言", "").strip()
         user_name = event.get_sender_name()
         if not msg.strip():
             yield event.plain_result("❌ 啊啊啊留言内容不能为空哇！用法：留言 你想说的话的说（认真）")
@@ -190,25 +230,28 @@ class MyPlugin(Star):
                 f"❌ 留言过长！\n完整弹幕预览：{full_danmaku}\n最大允许{self.max_danmaku_len}字符，当前{rune_cnt}字符"
             )
             return
+        if not self.bili_cookie or not self.bili_csrf_token:
+            yield event.plain_result("❌ B 站 Cookie 或 CSRF token 未配置，无法发送弹幕")
+            return
         try:
-            params = {
-                "msg": full_danmaku
-            }
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    self.api_endpoint,
-                    params=params,
-                    timeout=aiohttp.ClientTimeout(total=10)
-                ) as resp:
-                    resp_text = await resp.text()
-                    logger.info(f"Go返回：{resp_text}")
-                    yield event.plain_result(f"✅ 留言弹幕已提交到直播间的说")
+            result = await self.send_bili_danmaku(
+                self.bili_room_id,
+                full_danmaku,
+                self.bili_csrf_token,
+                self.bili_cookie,
+            )
+            code = result.get("code", -1)
+            if code == 0:
+                yield event.plain_result(f"✅ 留言弹幕已发送到直播间：{full_danmaku}")
+            else:
+                error_msg = result.get("message", "未知错误")
+                yield event.plain_result(f"❌ 弹幕发送失败（code={code}）：{error_msg}")
         except aiohttp.ClientConnectionError:
-            yield event.plain_result("❌ 笨蛋 kuku 忘记打开某个程序啦！") # 无法连接
-        except aiohttp.ClientError:
-            yield event.plain_result("❌ 都怪阿 b 的说，发不了啦！") # 网络请求异常，调用弹幕接口失败
-        except TimeoutError:
-            yield event.plain_result("❌ 额啊啊，请求超时了的说！") # 超时
+            yield event.plain_result("❌ 笨蛋抛瓦无法连接到 B 站服务器啦！")
+        except aiohttp.ClientError as e:
+            yield event.plain_result(f"❌ 网络请求异常：{e}")
+        except asyncio.TimeoutError:
+            yield event.plain_result("❌ 额啊啊，请求超时了的说！")
         except Exception as e:
             yield event.plain_result(f"❌ ？！出现了未知的错误的说：{str(e)}")
 
