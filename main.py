@@ -15,18 +15,20 @@ class MyPlugin(Star):
         super().__init__(context)
         self.api_endpoint = "http://172.18.168.211:8023/send_danmaku"
         self.max_danmaku_len = 35
-        self.data_dir = os.path.join("data", "bilibili_danmaku")
-        self.data_path = os.path.join(self.data_dir, "birthday_data.json")
-        os.makedirs(self.data_dir, exist_ok=True)
-        self.birth_data = self.load_birth_data()
-        self.birth_task = None
-        self.today_alerted = None
-
+    
         # B站直播间弹幕配置
         self.bili_room_id = int(os.getenv("BILI_ROOM_ID", "1920458224"))
         self.bili_csrf_token = os.getenv("BILI_CSRF_TOKEN", "e414be02bde31da21080394aa7fccdfa") # bili_jct 
         self.bili_cookie = os.getenv("BILI_COOKIE", "SESSDATA=d993ac2b%2C1813672623%2Cae7a5%2Ac2CjCwjRJRxpZvjABSxRR-sXbq_-6abMzAJnrmEpGjmMqb5tc5zcwSWZZ-ND2ZYZDcakcSVjBLNjczNFowYTVUQ1RiSEpBSmxXX2U2NFBsWnFHUVk4OHlvTUkxWDNDMXJnN0oyeXdnN01RY3RRckRheGdEMFpYT29DUlJBa1lKam5idlQxS2YzeUpRIIEC; bili_jct=e414be02bde31da21080394aa7fccdfa; buvid3=CC930CD0-A2F9-97B6-46DD-597DD967719236679infoc; b_nut=1795270736")
 
+        # self.data_dir = os.path.join("data", "bilibili_danmaku")
+        # self.data_path = os.path.join(self.data_dir, "birthday_data.json")
+        # os.makedirs(self.data_dir, exist_ok=True)
+        # self.birth_data = self.load_birth_data()
+        # self.birth_task = None
+        # self.today_alerted = None
+
+    
     def count_rune(self, s: str) -> int:
         """等价Go utf8.RuneCountInString，统计Unicode字符数"""
         return len(list(s))
